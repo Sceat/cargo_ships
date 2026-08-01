@@ -1,5 +1,7 @@
 local math2d = require("math2d")
+local refund = require("__cargo-ships__/logic/refund")
 local BRIDGE_NTH_TICK = 72
+local BRIDGE_RETRY_BUDGET = 8
 
 bridge_placement_boxes = {
   [defines.direction.north] = {{-4.5, -3}, {6.5, 3}},
@@ -85,21 +87,22 @@ function CreateBridge(entity, player, robot)
     -- Area is not clear, return item to player/robot
     --game.print("Items blocking bridge construction: \n"..serpent.block(conflicts))
     if player and player.valid then
-      player.insert{name=entity.name, count=1, quality=quality}
       player.create_local_flying_text{text={"cargo-ship-message.error-ship-no-space", entity.localised_name}, create_at_cursor=true}
     elseif robot and robot.valid then
-      -- Give the robot back the thing
-      local return_item = entity.name
-      robot.get_inventory(defines.inventory.robot_cargo).insert{name=return_item, count=1, quality=quality}
       game.print{"cargo-ship-message.error-ship-no-space", entity.localised_name}
     else
       game.print{"cargo-ship-message.error-canceled", entity.localised_name}
     end
-    entity.destroy()
+    refund.cancel_entity(entity, player, robot)
     return
   end
   
   -- No conflicts, so clear the area (including existing waterways and placement port object) and build the bridge
+  local refund_stack = refund.stack_for_entity(entity)
+  if (player or robot) and not refund_stack then
+    log("Refusing bridge conversion because no quality-preserving refund item could be identified")
+    return
+  end
   entity.destroy()
   for _,e in pairs(conflicts) do
     e.destroy()
@@ -187,22 +190,30 @@ function CreateBridge(entity, player, robot)
       rails = rails,
       signals = signals
     }
+  elseif player or robot then
+    refund.return_stack{
+      stack = refund_stack,
+      surface = surface,
+      position = position,
+      player = player,
+      robot = robot,
+    }
   end
 end
 
 -- Try to delete all the bridge entities. Return false if any of them failed.
 function DeleteBridgeEntities(bridge_data)
   for _,r in pairs(bridge_data.rails) do
-    if not r.destroy() then
+    if r.valid and not r.destroy() then
       return false
     end
   end
   for _,s in pairs(bridge_data.signals) do
-    if not s.destroy() then
+    if s.valid and not s.destroy() then
       return false
     end
   end
-  if bridge_data.bridge then
+  if bridge_data.bridge and bridge_data.bridge.valid then
     if not bridge_data.bridge.destroy() then
       return false
     end
@@ -242,6 +253,7 @@ function HandleBridgeDestroyed(unit_number)
       -- Some or all components could not be deleted.
       -- Put in queue to delete later
       storage.bridge_destroyed_queue[unit_number] = bridge_data
+      storage.bridge_destroyed_cursor = storage.bridge_destroyed_cursor or unit_number
       RegisterBridgeNthTick()
     end
 
@@ -251,16 +263,32 @@ function HandleBridgeDestroyed(unit_number)
 end
 
 function HandleBridgeQueue()
-  for k,bridge_data in pairs(storage.bridge_destroyed_queue) do
+  local queue = storage.bridge_destroyed_queue
+  local cursor = storage.bridge_destroyed_cursor
+  local visited = {}
+
+  for _ = 1, BRIDGE_RETRY_BUDGET do
+    if not cursor or not queue[cursor] then
+      cursor = next(queue)
+    end
+    if not cursor or visited[cursor] then break end
+    visited[cursor] = true
+
+    local current = cursor
+    local bridge_data = queue[current]
+    local next_cursor = next(queue, current)
     local success = false
     if isBlockEmpty(bridge_data) then
       success = DeleteBridgeEntities(bridge_data)
     end
     if success then
-      storage.bridge_destroyed_queue[k] = nil
-      break
+      queue[current] = nil
     end
+
+    cursor = next_cursor or next(queue)
   end
+
+  storage.bridge_destroyed_cursor = cursor
   RegisterBridgeNthTick()
 end
 
@@ -268,6 +296,7 @@ function RegisterBridgeNthTick()
   if storage.bridge_destroyed_queue and next(storage.bridge_destroyed_queue) then
     script.on_nth_tick(BRIDGE_NTH_TICK, HandleBridgeQueue)
   else
+    storage.bridge_destroyed_cursor = nil
     script.on_nth_tick(BRIDGE_NTH_TICK, nil)
   end
 end

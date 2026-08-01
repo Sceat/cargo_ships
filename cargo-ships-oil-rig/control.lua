@@ -3,6 +3,7 @@ require("__cargo-ships-oil-rig__/logic/entity_placement")
 require("__cargo-ships-oil-rig__/logic/blueprint_logic")
 require("__cargo-ships-oil-rig__/logic/oil_rig_logic")
 require("__cargo-ships-oil-rig__/logic/mapgen")
+local command_security = require("__cargo-ships-oil-rig__/logic/command_security")
 
 
 -- spawn additional invisible entities
@@ -97,6 +98,11 @@ local function OnEntityDied(event)
   end
 end
 
+local function OnEntityDiedDispatch(event)
+  OnEntityDeleted(event)
+  OnEntityDied(event)
+end
+
 
 -- Perform the destroyed action for this unit_number
 -- Each method checks if it applies
@@ -171,11 +177,15 @@ function init_events()
 
   -- delete ghosts of invisible oil rig elements
   local ghost_filters = {{filter="ghost_name", name="oil_rig"}}
-  script.on_event(defines.events.on_entity_died, OnEntityDeleted, ghost_filters)
   script.on_event(defines.events.script_raised_destroy, OnEntityDeleted, ghost_filters)
-  
-  -- Create or_tank and or_pole corpses if oil_rig is killed
-  script.on_event(defines.events.on_entity_died, OnEntityDied, entity_filters)
+
+  -- A mod can register only one handler for each event. Dispatch both ghost
+  -- cleanup and oil-rig corpse handling from one filtered death handler.
+  local died_filters = {
+    {filter="name", name="oil_rig"},
+    {filter="ghost_name", name="oil_rig", mode="or"},
+  }
+  script.on_event(defines.events.on_entity_died, OnEntityDiedDispatch, died_filters)
   
   -- Destroy Oil Rig components if it disappears
   script.on_event(defines.events.on_object_destroyed, OnObjectDestroyed)
@@ -228,7 +238,9 @@ script.on_configuration_changed(function()
 end)
 
 -- Console commands
-commands.add_command("cargo-ships-oil-rig-dump", "Dump cargo-ships-oil-rig-dump storage to log", function() log(serpent.block(storage)) end)
+commands.add_command("cargo-ships-oil-rig-dump", "Write a bounded storage summary to the server log (admin/RCON only)", function(command)
+  command_security.dump_storage(command, "cargo-ships-oil-rig", storage)
+end)
 
 ------------------------------------------------------------------------------------
 --                    FIND LOCAL VARIABLES THAT ARE USED GLOBALLY                 --
@@ -244,4 +256,3 @@ setmetatable(_ENV,{
       .. serpent.line{key=key or '<nil>'}..'\n')
     end ,
   })
-

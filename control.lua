@@ -10,6 +10,7 @@ require("__cargo-ships__/logic/ship_enter")
 --require("__cargo-ships__/logic/crane_logic")
 
 local save_restore = require("__Robot256Lib__/script/save_restore")
+local command_security = require("__cargo-ships__/logic/command_security")
 
 
 is_waterway = util.list_to_map{
@@ -73,7 +74,7 @@ local function OnEntityBuilt(event)
     end
 
   elseif storage.boat_bodies[entity.name] then
-    CheckBoatPlacement(entity, player)
+    CheckBoatPlacement(entity, player, event.robot)
 
   elseif (entity.type == "cargo-wagon" or entity.type == "fluid-wagon" or
           entity.type == "locomotive" or entity.type == "artillery-wagon") then
@@ -742,6 +743,7 @@ local function init()
   storage.check_placement_queue = storage.check_placement_queue or {}
   storage.bridges = storage.bridges or {}
   storage.bridge_destroyed_queue = storage.bridge_destroyed_queue or {}
+  storage.bridge_destroyed_cursor = storage.bridge_destroyed_cursor or nil
   storage.ship_pump_selected = nil -- Obsolete, delete for migration's sake
   storage.disable_this_tick = storage.disable_this_tick or {}
   storage.driving_state_locks = storage.driving_state_locks or {}
@@ -834,7 +836,9 @@ script.on_event(defines.events.on_gui_closed, function(event)
 end)
 
 -- Console commands
-commands.add_command("cargo-ships-dump", "Dump storage to log", function() log(serpent.block(storage)) end)
+commands.add_command("cargo-ships-dump", "Write a bounded storage summary to the server log (admin/RCON only)", function(command)
+  command_security.dump_storage(command, "cargo-ships", storage)
+end)
 
 ------------------------------------------------------------------------------------
 --                    FIND LOCAL VARIABLES THAT ARE USED GLOBALLY                 --
@@ -850,4 +854,3 @@ setmetatable(_ENV,{
       .. serpent.line{key=key or '<nil>'}..'\n')
     end ,
   })
-

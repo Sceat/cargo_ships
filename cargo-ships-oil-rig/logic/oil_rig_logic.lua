@@ -1,5 +1,6 @@
 local math2d = require("math2d")
 local find_revive_make = require("__cargo-ships-oil-rig__/logic/find_revive_make")
+local refund = require("__cargo-ships-oil-rig__/logic/refund")
 
 local pole_offset = {0,0.1}
 
@@ -74,13 +75,11 @@ function CreateOilRig(entity, player, robot)
   if not (power and pole and radar and tank and (reactor or not need_reactor)) then
     --game.print("Could not create all oil rig components.")
     if player then
-      player.mine_entity(entity, true)
       player.create_local_flying_text{text={"cargo-ship-message.error-place-on-water", entity.localised_name}, create_at_cursor=true}
     elseif robot then
-      entity.mine{inventory=robot.get_inventory(defines.inventory.robot_cargo), force=true, raise_destroyed=false, ignore_minable=true}
       game.print{"cargo-ship-message.error-place-on-water", entity.localised_name}
     end
-    entity.destroy()
+    refund.cancel_entity(entity, player, robot)
     if pole then pole.destroy() end
     if tank then tank.destroy() end
     if power then power.destroy() end
@@ -203,4 +202,3 @@ function MigrateOilRigReactors()
     end
   end
 end
-

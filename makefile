@@ -22,6 +22,7 @@ build:
         --exclude makefile                  \
         --exclude blender                   \
         --exclude cargo-ships-graphics      \
+        --exclude tests                    \
         --exclude todo                      \
         --exclude .zip                      \
         --exclude tmp.lua                   \

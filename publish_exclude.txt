@@ -9,5 +9,6 @@ cargo-ships-graphics
 cargo-ships-oil-rig
 cargo-ships-floating-electric-pole
 todo
+tests
 .zip
 temp

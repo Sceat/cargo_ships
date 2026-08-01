@@ -1,5 +1,6 @@
 local math2d = require("math2d")
 local player_mine_entity_undo = require("__Robot256Lib__/script/player_mine_entity_undo")
+local refund = require("__cargo-ships__/logic/refund")
 
 function localizeEngine(entity, ship_name)
   --game.print("entity orientation = "..tostring(entity.orientation))
@@ -52,19 +53,12 @@ end
 local function cancelPlacement(entity, player, robot)
   if not storage.ship_engines[entity.name] then
     if player and player.valid then
-      local refund_item = entity.prototype.items_to_place_this[1]
-      refund_item.quality = entity.quality
-      player.insert(refund_item)
       if storage.ship_bodies[entity.name] then
         player.create_local_flying_text{text={"cargo-ship-message.error-ship-no-space", entity.localised_name}, create_at_cursor=true}
       else
         player.create_local_flying_text{text={"cargo-ship-message.error-train-on-waterway", entity.localised_name}, create_at_cursor=true}
       end
     elseif robot and robot.valid then
-      -- Give the robot back the thing
-      local refund_item = entity.prototype.items_to_place_this[1]
-      refund_item.quality = entity.quality
-      robot.get_inventory(defines.inventory.robot_cargo).insert(refund_item)
       if storage.ship_bodies[entity.name] then
         game.print{"cargo-ship-message.error-ship-no-space", entity.localised_name}
       else
@@ -73,8 +67,12 @@ local function cancelPlacement(entity, player, robot)
     else
       game.print{"cargo-ship-message.error-canceled", entity.localised_name}
     end
+    log("cancelPlacement accounting for refund before destroying "..tostring(entity))
+    refund.cancel_entity(entity, player, robot)
+    return
   end
-  log("cancelPlacement destroying "..tostring(entity))
+
+  log("cancelPlacement destroying item-less ship component "..tostring(entity))
   entity.destroy()
 end
 
@@ -99,6 +97,11 @@ function CheckBoatPlacement(entity, player, robot)
     local ship_data = storage.ship_bodies[ship_name]
     local force = entity.force
     local quality = entity.quality
+    local refund_stack = refund.stack_for_entity(entity, prototypes.entity[ship_name])
+    if (player or robot) and not refund_stack then
+      log("Refusing boat conversion because no quality-preserving refund item could be identified")
+      return
+    end
     local ship_loc = localizeEngine(entity, ship_name)
     entity.destroy()  -- This deletes the car entity from undo_item(1)
     local ship = surface.create_entity{
@@ -130,17 +133,20 @@ function CheckBoatPlacement(entity, player, robot)
       table.insert(storage.check_placement_queue, {entity=ship, engine=engine, player=player, robot=robot})
       RegisterPlacementOnTick()
     else
-      local refund = prototypes.entity[ship_name].items_to_place_this[1]
-      refund.quality = quality
       if player then
-        player.insert(refund)
         player.create_local_flying_text{text={"cargo-ship-message.error-place-on-waterway", local_name}, create_at_cursor=true}
         player.undo_redo_stack.remove_undo_item(1)  -- Remove the now-empty undo item
       else
-        if robot then
-          robot.get_inventory(defines.inventory.robot_cargo).insert(refund)
-        end
         game.print{"cargo-ship-message.error-place-on-waterway", local_name}
+      end
+      if player or robot then
+        refund.return_stack{
+          stack = refund_stack,
+          surface = surface,
+          position = boat_pos,
+          player = player,
+          robot = robot,
+        }
       end
     end
   else
